@@ -21,6 +21,7 @@ const EXPECTED = [
   ".",
   "./catalog",
   "./client",
+  "./notifications",
   "./react",
   "./stripe",
   "./testing",

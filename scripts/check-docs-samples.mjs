@@ -52,6 +52,7 @@ const SELF_TYPES = {
   "@byo-oss/entitlements": "dist/index.d.ts",
   "@byo-oss/entitlements/catalog": "dist/catalog.d.ts",
   "@byo-oss/entitlements/client": "dist/client.d.ts",
+  "@byo-oss/entitlements/notifications": "dist/notifications/index.d.ts",
   "@byo-oss/entitlements/react": "dist/react/index.d.ts",
   "@byo-oss/entitlements/stripe": "dist/stripe/index.d.ts",
   "@byo-oss/entitlements/testing": "dist/testing.d.ts",

@@ -28,6 +28,11 @@
       "import": "./dist/client.js",
       "require": "./dist/client.cjs"
     },
+    "./notifications": {
+      "types": "./dist/notifications/index.d.ts",
+      "import": "./dist/notifications/index.js",
+      "require": "./dist/notifications/index.cjs"
+    },
     "./react": {
       "types": "./dist/react/index.d.ts",
       "import": "./dist/react/index.js",
