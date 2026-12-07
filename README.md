@@ -27,6 +27,7 @@ Required peer dependencies: `better-auth` `^1.7.16`, `better-call` `^1.4.5`, `@b
 | `@byo-oss/entitlements` | the plugin, `createEntitlements`, `deleteOrganizationData`, `exportEntitlementsData`, `entitlementsStatements`, error codes, types |
 | `@byo-oss/entitlements/catalog` | `defineEntitlements`, `upgradeTo` and the catalog types. Imports nothing, so a static site can use it |
 | `@byo-oss/entitlements/client` | the better-auth client plugin; re-exports the catalog helpers and `entitlementsStatements` |
+| `@byo-oss/entitlements/notifications` | `entitlementsNotificationTypes()` and `entitlementsNotificationHandler()`: the catalog and `onEvent` handler for `@byo-oss/notifications` |
 | `@byo-oss/entitlements/react` | `useEntitlements`, `EntitlementGate`, `UsageMeter` |
 | `@byo-oss/entitlements/stripe` | `fromBetterAuthStripe()` and `stripePlans()` |
 | `@byo-oss/entitlements/testing` | `memorySource()` and the `testBillingSource` contract suite (ESM only) |
@@ -380,7 +381,15 @@ Pass `onEvent` to receive these (`actorId` is the staff user for overrides and `
 | `entitlements.override.removed` | staff removed an override (expiry emits nothing) | `entitlementOverride` | `{ kind, key }` |
 | `entitlements.usage.limit_reached` | the first refusal of a metered key in a period | organization | `{ key, limit, periodEnd }` |
 
-To tell the owners about a limit, route the event to [`@byo-oss/notifications`](https://github.com/byo-oss/notifications). `auth.api.notify` exists only when that package is installed and its `inbox()` plugin is in `plugins`; without it the call does not compile. Use the event's `type` as the notification `type` (SPEC P2), so the inbox's throttling and preferences apply to it:
+To tell your organization's members about a limit, use the notifications bridge. `@byo-oss/entitlements/notifications` exports a catalog function and an `onEvent` handler, and takes no dependency on `@byo-oss/notifications`: `notify` is passed in. `auth.api.notify` exists only when that package is installed and its `inbox()` plugin is in `plugins`.
+
+- `entitlementsNotificationTypes({ emailChannel? })` returns the catalog entries for `entitlements.usage.limit_reached` (in-app, and an email at most once a day when you name `emailChannel`) and `entitlements.plan.changed` (in-app only). Spread them into `inbox({ types })`.
+- `entitlementsNotificationHandler({ notify, recipients, render?, onError? })` goes on this plugin's `onEvent`, not on `inbox({ onEvent })`, which only receives `notifications.*` events. It handles those two event types and ignores the rest.
+- `recipients` is required and has no default role names. Pass `{ roles: [...] }` (at least one role) or a function that returns `{ userIds }` or `{ roles }` for the event. Derive the roles from a permission, as below, rather than hard-coding names. Every send carries the event's `organizationId`, so membership is checked, and an empty result skips the notice instead of reaching everyone.
+- `{ roles }` is one org-wide `notify`, so it counts against notifications' `maxFanout`, which counts the members before the role filter. An organization larger than that should return `{ userIds }` (one `notify` per id; a failing one goes to `onError`, default `console.error`).
+- `render(event)` can replace the text, or return `null` to skip the notice.
+
+Build the handler with a closure for `notify`, never `auth.api.notify` itself: the handler is built before `auth` exists.
 
 ```ts
 // lib/auth-notify.ts
@@ -388,27 +397,36 @@ import { betterAuth } from "better-auth"
 import { organization } from "better-auth/plugins/organization"
 import { inbox } from "@byo-oss/notifications"
 import { entitlements } from "@byo-oss/entitlements"
+import { entitlementsNotificationHandler, entitlementsNotificationTypes } from "@byo-oss/entitlements/notifications"
+import { ac, roles } from "./permissions"
 import { catalog } from "./catalog"
+
+// The roles allowed to update the organization: owner and admin with the access control above.
+const billingRoles = Object.entries(roles)
+  .filter(([, role]) => role.authorize({ organization: ["update"] }).success)
+  .map(([name]) => name)
 
 export const auth = betterAuth({
   plugins: [
-    organization(),
-    inbox(),
+    organization({ ac, roles }),
+    inbox({
+      // a stand-in email channel; use a real one (for example mailerChannel) in production
+      channels: {
+        email: {
+          deliver: async ({ notification, user }): Promise<void> => {
+            console.log(`mail to ${user.email}: ${notification.title}`)
+          },
+        },
+      },
+      types: [...entitlementsNotificationTypes({ emailChannel: "email" })],
+    }),
     entitlements({
       catalog,
-      // annotate the return type so TypeScript doesn't infer `auth` from itself
-      onEvent: async (event): Promise<void> => {
-        if (event.type !== "entitlements.usage.limit_reached") return
-        await auth.api.notify({
-          body: {
-            organizationId: event.organizationId,
-            roles: ["owner", "admin"],
-            type: event.type,
-            title: `You reached your ${event.data.key} limit`,
-            href: "/billing",
-          },
-        })
-      },
+      onEvent: entitlementsNotificationHandler({
+        // a closure: the handler is built before `auth` exists
+        notify: (input): Promise<unknown> => auth.api.notify(input),
+        recipients: { roles: billingRoles },
+      }),
     }),
   ],
 })

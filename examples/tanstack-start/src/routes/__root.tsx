@@ -5,8 +5,9 @@ import {
   Link,
   Outlet,
   Scripts,
-  useNavigate,
+  useRouter,
 } from "@tanstack/react-router";
+import { InboxButton } from "@byo-oss/notifications/react";
 import type { ReactNode } from "react";
 import { authClient } from "../lib/auth-client";
 
@@ -37,7 +38,7 @@ function RootDocument({ children }: { children: ReactNode }) {
 }
 
 function RootLayout() {
-  const navigate = useNavigate();
+  const router = useRouter();
   const { data: session } = authClient.useSession();
 
   return (
@@ -61,11 +62,15 @@ function RootLayout() {
           {session ? (
             <>
               <span data-testid="whoami">{session.user.email}</span>
+              <InboxButton
+                client={authClient}
+                onNavigate={(href) => router.navigate({ href })}
+              />
               <button
                 type="button"
                 onClick={async () => {
                   await authClient.signOut();
-                  await navigate({ to: "/" });
+                  await router.navigate({ to: "/" });
                 }}
               >
                 Sign out

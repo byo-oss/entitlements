@@ -14,6 +14,8 @@ The same steps, with checks, ship as a skill: `skills/byo-entitlements/SKILL.md`
 
 Optional: render `useEntitlements`, `EntitlementGate` and `UsageMeter` from `@byo-oss/entitlements/react` (Tailwind v4 needs `@source "<path>/node_modules/@byo-oss/entitlements/dist";`), and call `auth.api.processEntitlementsSync()` from a cron when a `source` is configured.
 
+Optional: tell members about `entitlements.usage.limit_reached` and `entitlements.plan.changed` with `@byo-oss/entitlements/notifications`. Spread `entitlementsNotificationTypes({ emailChannel? })` into `inbox({ types })` and set `onEvent: entitlementsNotificationHandler({ notify: (input): Promise<unknown> => auth.api.notify(input), recipients })` on `entitlements()`. `notify` is a closure, because the handler is built before `auth` exists. `recipients` is required: `{ roles }` derived from a permission, or a function returning `{ userIds }` or `{ roles }`. `{ roles }` is one org-wide send that counts against notifications' `maxFanout` (members before the role filter), so a larger organization returns `{ userIds }`.
+
 ## Rules
 
 - Gate with `createEntitlements` (`hasFeature`, `getLimit`, `consumeUsage`, `checkCapacity`), never by reading the plugin's tables or comparing plan names. Checks return `{ allowed, reason, upgradeTo }`; build the refusal from that. A limit of 0 answers `not_in_plan` everywhere, `upgradeTo` lists only plans strictly better on that key than the current plan, and cached results are read-only (the result types are `Readonly`; check results are plain fresh objects).

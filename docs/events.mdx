@@ -1,6 +1,6 @@
 ---
 title: Events
-description: The events entitlements emits through onEvent, when they fire, what each carries, and how to tell an organization's owners about a reached limit with notifications.
+description: The events entitlements emits through onEvent, when they fire, what each carries, and how to tell an organization's members about a reached limit with notifications.
 group: guides
 order: 6
 ---
@@ -30,34 +30,54 @@ Events fire only for writes that are durable:
 
 ## Telling owners about a limit
 
-Route `limit_reached` to [`@byo-oss/notifications`](https://github.com/byo-oss/notifications). `auth.api.notify` exists only when that package is installed and its `inbox()` plugin is in `plugins`. Use the event's `type` as the notification `type`, so the inbox's throttling and preferences apply to it:
+Use the notifications bridge, `@byo-oss/entitlements/notifications`. It exports a catalog function and an `onEvent` handler, and takes no dependency on [`@byo-oss/notifications`](https://github.com/byo-oss/notifications): you pass `notify` in. `auth.api.notify` exists only when that package is installed and its `inbox()` plugin is in `plugins`.
+
+- `entitlementsNotificationTypes({ emailChannel? })` returns the catalog entries for `entitlements.usage.limit_reached` (in-app, plus an email at most once a day when you name `emailChannel`) and `entitlements.plan.changed` (in-app only). Spread them into `inbox({ types })`.
+- `entitlementsNotificationHandler({ notify, recipients, render?, onError? })` goes on `entitlements({ onEvent })`, not on `inbox({ onEvent })`, which only receives `notifications.*` events. It handles those two event types and ignores the rest.
+- `recipients` is required and has no default role names: `{ roles: [...] }` with at least one role, or a function that returns `{ userIds }` or `{ roles }` for the event. Derive the roles from a permission, as below, rather than hard-coding names. Every send carries the event's `organizationId`, so membership is checked, and an empty result skips the notice instead of reaching everyone.
+- `{ roles }` is one org-wide `notify`, so it counts against notifications' `maxFanout`, which counts members before the role filter. An organization larger than that should return `{ userIds }`: one `notify` per id, where a failing send goes to `onError` (default `console.error`) and the rest still go out.
+- `render(event)` replaces the text, or returns `null` to skip the notice.
+
+`notify` is a closure, never `auth.api.notify` itself: the handler is built before `auth` exists.
 
 ```ts title="lib/auth.ts"
 import { betterAuth } from "better-auth";
 import { organization } from "better-auth/plugins/organization";
 import { inbox } from "@byo-oss/notifications";
 import { entitlements } from "@byo-oss/entitlements";
+import {
+  entitlementsNotificationHandler,
+  entitlementsNotificationTypes,
+} from "@byo-oss/entitlements/notifications";
+import { ac, roles } from "./permissions";
 import { catalog } from "./catalog";
+
+// The roles allowed to update the organization: owner and admin with the access control in the quickstart.
+const billingRoles = Object.entries(roles)
+  .filter(([, role]) => role.authorize({ organization: ["update"] }).success)
+  .map(([name]) => name);
 
 export const auth = betterAuth({
   plugins: [
-    organization(),
-    inbox(),
+    organization({ ac, roles }),
+    inbox({
+      // a stand-in email channel; use a real one (for example mailerChannel) in production
+      channels: {
+        email: {
+          deliver: async ({ notification, user }): Promise<void> => {
+            console.log(`mail to ${user.email}: ${notification.title}`);
+          },
+        },
+      },
+      types: [...entitlementsNotificationTypes({ emailChannel: "email" })],
+    }),
     entitlements({
       catalog,
-      // annotate the return type so TypeScript doesn't infer `auth` from itself
-      onEvent: async (event): Promise<void> => {
-        if (event.type !== "entitlements.usage.limit_reached") return;
-        await auth.api.notify({
-          body: {
-            organizationId: event.organizationId,
-            roles: ["owner", "admin"],
-            type: event.type,
-            title: `You reached your ${event.data.key} limit`,
-            href: "/billing",
-          },
-        });
-      },
+      onEvent: entitlementsNotificationHandler({
+        // a closure: the handler is built before `auth` exists
+        notify: (input): Promise<unknown> => auth.api.notify(input),
+        recipients: { roles: billingRoles },
+      }),
     }),
   ],
 });
