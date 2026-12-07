@@ -163,6 +163,133 @@ describe("entitlementsNotificationHandler", () => {
     spy.mockRestore();
   });
 
+  it("builds the body from picked fields: render cannot override org, type or recipients", async () => {
+    const { notify, sent } = fake();
+    const evil = async () =>
+      ({
+        title: "T",
+        body: "B",
+        href: "/h",
+        data: { a: 1 },
+        organizationId: "other-org",
+        type: "other.type",
+        userId: "intruder",
+        roles: ["x"],
+        excludeUserIds: ["u1"],
+      }) as never;
+    await entitlementsNotificationHandler({
+      notify,
+      recipients: { roles: ["owner"] },
+      render: evil,
+    })(limitEvent("org-7"));
+    await entitlementsNotificationHandler({
+      notify,
+      recipients: async () => ({ userIds: ["u1"] }),
+      render: evil,
+    })(limitEvent("org-7"));
+    expect(sent).toHaveLength(2);
+    for (const b of sent) {
+      expect(b).toMatchObject({
+        organizationId: "org-7",
+        type: "entitlements.usage.limit_reached",
+        title: "T",
+        body: "B",
+        href: "/h",
+        data: { a: 1 },
+      });
+      expect(b).not.toHaveProperty("excludeUserIds");
+    }
+    expect(sent[0]).toMatchObject({ roles: ["owner"] });
+    expect(sent[0]).not.toHaveProperty("userId");
+    expect(sent[1]).toMatchObject({ userId: "u1" });
+    expect(sent[1]).not.toHaveProperty("roles");
+  });
+
+  it("routes a failing roles send to onError, without a userId", async () => {
+    const notify = vi.fn(async () => {
+      throw new Error("FAN_OUT_LIMIT_EXCEEDED");
+    });
+    const onError = vi.fn();
+    await entitlementsNotificationHandler({
+      notify,
+      recipients: { roles: ["owner"] },
+      onError,
+    })(limitEvent());
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(onError.mock.calls[0]?.[0]).toEqual(
+      new Error("FAN_OUT_LIMIT_EXCEEDED"),
+    );
+    expect(onError.mock.calls[0]?.[1]).not.toHaveProperty("userId");
+  });
+
+  it("logs a failing roles send to console.error when no onError is given", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    await entitlementsNotificationHandler({
+      notify: async () => {
+        throw new Error("boom");
+      },
+      recipients: { roles: ["owner"] },
+    })(limitEvent());
+    expect(spy).toHaveBeenCalled();
+    spy.mockRestore();
+  });
+
+  it("keeps sending when onError itself throws", async () => {
+    const sent: string[] = [];
+    const notify = vi.fn(async ({ body }: { body: NotifyBody }) => {
+      if (body.userId === "u1") throw new Error("boom");
+      sent.push(body.userId as string);
+    });
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    await entitlementsNotificationHandler({
+      notify,
+      recipients: async () => ({ userIds: ["u1", "u2"] }),
+      onError: () => {
+        throw new Error("onError broke");
+      },
+    })(planEvent());
+    expect(sent).toEqual(["u2"]);
+    spy.mockRestore();
+  });
+
+  it("sends once per distinct userId", async () => {
+    const { notify, sent } = fake();
+    await entitlementsNotificationHandler({
+      notify,
+      recipients: async () => ({ userIds: ["u1", "u2", "u1"] }),
+    })(planEvent());
+    expect(sent.map((b) => b.userId)).toEqual(["u1", "u2"]);
+  });
+
+  it("rejects a bad notify, render, onError or emailChannel at creation", () => {
+    const { notify } = fake();
+    const recipients = { roles: ["owner"] };
+    const prefixed = /^\[@byo-oss\/entitlements\]/;
+    expect(() =>
+      entitlementsNotificationHandler({ recipients } as never),
+    ).toThrow(prefixed);
+    expect(() =>
+      entitlementsNotificationHandler({
+        notify: "nope",
+        recipients,
+      } as never),
+    ).toThrow(prefixed);
+    expect(() =>
+      entitlementsNotificationHandler({
+        notify,
+        recipients,
+        render: "nope",
+      } as never),
+    ).toThrow(prefixed);
+    expect(() =>
+      entitlementsNotificationHandler({
+        notify,
+        recipients,
+        onError: "nope",
+      } as never),
+    ).toThrow(prefixed);
+  });
+
   it("skips when render returns null, and uses render's content otherwise", async () => {
     const { notify, sent } = fake();
     await entitlementsNotificationHandler({
@@ -197,6 +324,16 @@ describe("entitlementsNotificationTypes", () => {
       expect(t.label).toBeTruthy();
       expect(t.category).toBe("Billing");
     }
+  });
+
+  it("rejects an empty or non-string emailChannel at creation", () => {
+    const prefixed = /^\[@byo-oss\/entitlements\]/;
+    expect(() => entitlementsNotificationTypes({ emailChannel: "" })).toThrow(
+      prefixed,
+    );
+    expect(() =>
+      entitlementsNotificationTypes({ emailChannel: 5 as never }),
+    ).toThrow(prefixed);
   });
 
   it("emails limit_reached, throttled 24h, with emailChannel", () => {

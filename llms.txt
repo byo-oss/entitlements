@@ -341,11 +341,11 @@ export async function sweep(): Promise<void> {
 - entitlements.override.removed { kind, key } (expiry emits nothing)
 - entitlements.usage.limit_reached { key, limit, periodEnd } (first refusal per period)
 
-To notify members, use the bridge in @byo-oss/entitlements/notifications (no dependency on @byo-oss/notifications; notify is passed in; auth.api.notify exists only when inbox() is in plugins).
+To notify members, use the bridge in @byo-oss/entitlements/notifications (no dependency on @byo-oss/notifications; notify is passed in; auth.api.notify exists only when inbox() is in plugins; needs @byo-oss/notifications 0.15.0 or later).
 - entitlementsNotificationTypes({ emailChannel? }): catalog entries for entitlements.usage.limit_reached (in-app; email throttled to one a day when emailChannel is set) and entitlements.plan.changed (in-app only). Spread into inbox({ types }).
 - entitlementsNotificationHandler({ notify, recipients, render?, onError? }): the entitlements() onEvent (not inbox({ onEvent })). Handles those two types, ignores the rest. notify is a closure: (input): Promise<unknown> => auth.api.notify(input), because the handler is built before auth exists.
-- recipients (required, no default role names): { roles: [...] } (non-empty, checked at creation) or an async function returning { userIds } or { roles }. Derive roles from a permission rather than hard-coding names. Every send carries organizationId; an empty result skips the notice. { roles } is one org-wide notify and counts against notifications' maxFanout (members counted before the role filter): an organization larger than that returns { userIds } (one notify per id; failures go to onError, default console.error).
-- render(event) replaces the text; return null to skip.
+- recipients (required, no default role names): { roles: [...] } (non-empty, checked at creation) or an async function returning { userIds } or { roles }. Derive roles from a permission rather than hard-coding names. Every send carries organizationId; an empty result skips the notice. { roles } is one org-wide notify and counts against notifications' maxFanout (members counted before the role filter): an organization larger than that returns { userIds } (one notify per distinct id). A failing send, one id or the whole { roles } send (onError gets no userId), goes to onError (default console.error); a throwing onError is logged and ignored.
+- render(event) replaces the text (only title, body, href, data are used; organization, type and recipients always come from the event); return null to skip. After a billing-source switch the first plan.changed can claim "free to pro" (from falls back to defaultPlan): return null during the migration.
 
 ```ts
 // lib/auth-notify.ts

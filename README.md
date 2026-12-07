@@ -381,13 +381,15 @@ Pass `onEvent` to receive these (`actorId` is the staff user for overrides and `
 | `entitlements.override.removed` | staff removed an override (expiry emits nothing) | `entitlementOverride` | `{ kind, key }` |
 | `entitlements.usage.limit_reached` | the first refusal of a metered key in a period | organization | `{ key, limit, periodEnd }` |
 
-To tell your organization's members about a limit, use the notifications bridge. `@byo-oss/entitlements/notifications` exports a catalog function and an `onEvent` handler, and takes no dependency on `@byo-oss/notifications`: `notify` is passed in. `auth.api.notify` exists only when that package is installed and its `inbox()` plugin is in `plugins`.
+To notify your organization's members when a limit is reached or the plan changes, use the notifications bridge. `@byo-oss/entitlements/notifications` exports a catalog function and an `onEvent` handler, and takes no dependency on `@byo-oss/notifications`: `notify` is passed in. `auth.api.notify` exists only when that package is installed and its `inbox()` plugin is in `plugins`. The catalog needs `@byo-oss/notifications` 0.15.0 or later.
 
 - `entitlementsNotificationTypes({ emailChannel? })` returns the catalog entries for `entitlements.usage.limit_reached` (in-app, and an email at most once a day when you name `emailChannel`) and `entitlements.plan.changed` (in-app only). Spread them into `inbox({ types })`.
 - `entitlementsNotificationHandler({ notify, recipients, render?, onError? })` goes on this plugin's `onEvent`, not on `inbox({ onEvent })`, which only receives `notifications.*` events. It handles those two event types and ignores the rest.
 - `recipients` is required and has no default role names. Pass `{ roles: [...] }` (at least one role) or a function that returns `{ userIds }` or `{ roles }` for the event. Derive the roles from a permission, as below, rather than hard-coding names. Every send carries the event's `organizationId`, so membership is checked, and an empty result skips the notice instead of reaching everyone.
-- `{ roles }` is one org-wide `notify`, so it counts against notifications' `maxFanout`, which counts the members before the role filter. An organization larger than that should return `{ userIds }` (one `notify` per id; a failing one goes to `onError`, default `console.error`).
-- `render(event)` can replace the text, or return `null` to skip the notice.
+- `{ roles }` is one org-wide `notify`, so it counts against notifications' `maxFanout`, which counts the members before the role filter. An organization larger than that should return `{ userIds }` (one `notify` per distinct id). A failing send, whether one id or the whole `{ roles }` send (for example `FAN_OUT_LIMIT_EXCEEDED`, where `onError` gets no `userId`), goes to `onError` (default `console.error`) and the rest still go out; an `onError` that throws is logged and ignored.
+- `render(event)` can replace the text, or return `null` to skip the notice. Only `title`, `body`, `href` and `data` are used; the organization, type and recipients always come from the event and `recipients`.
+- After a billing-source switch the first snapshot's `from` falls back to `defaultPlan`, so a `plan.changed` notice can claim "free to pro" for an organization that was already paying. Have `render` return `null` during the migration.
+- `notify`, `render` and `onError` are checked at creation; a wrong type throws `[@byo-oss/entitlements] …`.
 
 Build the handler with a closure for `notify`, never `auth.api.notify` itself: the handler is built before `auth` exists.
 
@@ -747,6 +749,7 @@ The staff list (`listEntitlementOverrides`) uses a keyset cursor instead and pag
    ```
 
    None references another, so any order works. Nothing remains on better-auth's tables or the Stripe plugin's.
+3. If you used the notifications bridge, remove `entitlementsNotificationHandler` from `onEvent` and the `entitlementsNotificationTypes()` spread from `inbox({ types })`. Notices already sent stay in the inbox. Once nothing sends `entitlements.usage.limit_reached` or `entitlements.plan.changed`, `deleteNotificationPreferences(auth, { type })` from `@byo-oss/notifications` clears members' stored opt-outs for each type.
 
 ## Community adapters
 

@@ -28,22 +28,29 @@ export type NotifyBody = {
 /** Structurally matches `(input) => auth.api.notify(input)`. */
 export type NotifyFn = (input: { body: NotifyBody }) => Promise<unknown>;
 
-export type DeliveryRule<C extends string = string> = {
+type Duration = { seconds?: number; minutes?: number; hours?: number };
+
+/** A copy of `@byo-oss/notifications`' `DeliveryRule` (0.15.0). */
+export type EntitlementsDeliveryRule<C extends string = string> = {
   channel: C;
-  ifUnreadAfter?: { seconds?: number; minutes?: number; hours?: number };
+  ifUnreadAfter?: Duration;
   sendNowIfAway?: boolean;
   cancelIfRead?: boolean;
-  throttle?: { seconds?: number; minutes?: number; hours?: number };
+  throttle?: Duration;
 };
 
-export type NotificationTypeEntry<C extends string = string> = {
+/**
+ * A copy of `@byo-oss/notifications`' `NotificationTypeEntry` (0.15.0), so
+ * the catalog drops into `inbox({ types })` without a dependency on it.
+ */
+export type EntitlementsNotificationTypeEntry<C extends string = string> = {
   type: string;
   label: string;
   description?: string;
   category?: string;
   required?: boolean;
   requiredReason?: string;
-  rules?: DeliveryRule<C>[];
+  rules?: EntitlementsDeliveryRule<NoInfer<C> | "push">[];
 };
 
 /**
@@ -53,8 +60,16 @@ export type NotificationTypeEntry<C extends string = string> = {
  */
 export function entitlementsNotificationTypes<C extends string = never>(
   opts: { emailChannel?: C } = {},
-): NotificationTypeEntry<C>[] {
+): EntitlementsNotificationTypeEntry<C>[] {
   const { emailChannel } = opts;
+  if (
+    emailChannel !== undefined &&
+    (typeof emailChannel !== "string" || emailChannel === "")
+  ) {
+    throw new Error(
+      `${PREFIX} entitlementsNotificationTypes: emailChannel must be a non-empty channel name.`,
+    );
+  }
   return [
     {
       type: LIMIT_REACHED,
@@ -96,6 +111,8 @@ export type EntitlementsNotificationHandlerOptions = {
    * Who is told. `{ roles }` is one org-wide send filtered by role, so it
    * counts against the notifications `maxFanout` (members are counted before
    * the role filter); use `userIds` for a larger org. An empty list skips.
+   * A `{ roles }` send that fails (for example `FAN_OUT_LIMIT_EXCEEDED`) goes
+   * to `onError` like any other.
    */
   recipients:
     | { roles: string[] }
@@ -106,10 +123,15 @@ export type EntitlementsNotificationHandlerOptions = {
   render?: (
     event: HandledEvent,
   ) => Promise<EntitlementsNotificationContent | null>;
-  /** Called when one `notify` throws. @default console.error */
+  /**
+   * Called when a `notify` throws: once per failing user, or once for a
+   * failing `{ roles }` send (`userId` is then absent). If `onError` itself
+   * throws, the error is logged to `console.error` and sending continues.
+   * @default console.error
+   */
   onError?: (
     error: unknown,
-    context: { event: HandledEvent; userId: string },
+    context: { event: HandledEvent; userId?: string },
   ) => void;
 };
 
@@ -142,6 +164,13 @@ export function entitlementsNotificationHandler(
   options: EntitlementsNotificationHandlerOptions,
 ): (event: { type: string }) => Promise<void> {
   const { notify, recipients, render, onError } = options;
+  const bad = (what: string) =>
+    new Error(`${PREFIX} entitlementsNotificationHandler: ${what}`);
+  if (typeof notify !== "function") throw bad("notify must be a function.");
+  if (render !== undefined && typeof render !== "function")
+    throw bad("render must be a function.");
+  if (onError !== undefined && typeof onError !== "function")
+    throw bad("onError must be a function.");
   if (typeof recipients !== "function") {
     const roles = (recipients as { roles?: unknown } | undefined)?.roles;
     if (
@@ -165,20 +194,38 @@ export function entitlementsNotificationHandler(
     const base = {
       organizationId: event.organizationId,
       type: event.type,
-      ...content,
+      title: content.title,
+      ...(content.body !== undefined && { body: content.body }),
+      ...(content.href !== undefined && { href: content.href }),
+      ...(content.data !== undefined && { data: content.data }),
+    };
+    const fail = (error: unknown, userId?: string) => {
+      try {
+        if (onError) onError(error, { event, ...(userId && { userId }) });
+        else
+          console.error(
+            `${PREFIX} notify failed for ${userId ?? "roles"}`,
+            error,
+          );
+      } catch (onErrorError) {
+        console.error(`${PREFIX} onError threw`, onErrorError);
+      }
     };
 
     if ("roles" in target) {
       if (target.roles.length === 0) return;
-      await notify({ body: { ...base, roles: target.roles } });
+      try {
+        await notify({ body: { ...base, roles: target.roles } });
+      } catch (error) {
+        fail(error);
+      }
       return;
     }
-    for (const userId of target.userIds) {
+    for (const userId of new Set(target.userIds)) {
       try {
         await notify({ body: { ...base, userId } });
       } catch (error) {
-        if (onError) onError(error, { event, userId });
-        else console.error(`${PREFIX} notify failed for ${userId}`, error);
+        fail(error, userId);
       }
     }
   };

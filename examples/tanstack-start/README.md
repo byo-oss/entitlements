@@ -3,8 +3,9 @@
 TanStack Start + better-auth (SQLite via `node:sqlite`) + `@byo-oss/entitlements`, with an
 end-to-end suite that proves the wiring: a customer organization on Free sees a gated feature's
 upgrade prompt, staff set an override that unlocks it, API calls past the plan's limit are refused,
-a simulated checkout moves the organization to Pro, and the export and uninstall script leaves no
-entitlements tables behind.
+a simulated checkout moves the organization to Pro, the notifications bridge puts a "Usage limit
+reached" notice in the owner's inbox, and the export and uninstall script leaves no entitlements
+tables behind.
 
 Needs Node 22.13+ (for `node:sqlite` and running `.ts` scripts; 22.18+ strips types by default).
 
@@ -20,7 +21,8 @@ plan's limits, a usage meter for API calls, **Call the API** (3 calls a month on
 refused) and the gated **Exports** section. Sign out, sign in as staff (`staff@example.dev` /
 `staff-password-123`), open **Staff** and set an `exports` override on the customer's
 organization; the customer's Plan page now shows **Export data**. Remove it again from the same
-page. Back as the customer, **Simulate checkout to Pro** moves the organization to Pro: the plan,
+page. After the fourth call is refused, the bell in the header (**Notifications**) shows
+"Usage limit reached: apiCalls". Back as the customer, **Simulate checkout to Pro** moves the organization to Pro: the plan,
 its limits and the meter update at once.
 
 ## The five setup steps
@@ -30,14 +32,17 @@ its limits and the meter update at once.
    `projects` capacity, `retentionDays` a value). `src/lib/auth-options.ts` installs
    `organization({ ac, roles })` and then `entitlements({ catalog, source, staffOrganizationId })`,
    with the demo billing source (below). `organization()` comes first: migrations create tables in
-   plugin order.
+   plugin order. The same file installs `inbox()` from `@byo-oss/notifications` (an email channel
+   that only logs) with `entitlementsNotificationTypes({ emailChannel: "email" })` as its `types`,
+   and sets `onEvent: entitlementsNotificationHandler(...)` on `entitlements()`, so a reached limit
+   or a plan change notifies the roles that may update the organization (owner and admin).
 2. **Statements into `ac`.** `src/lib/access.ts` spreads `entitlementsStatements` (from
    `@byo-oss/entitlements`) into
    `createAccessControl`. Every role gets `read`; `owner` and `admin` also get `override`, which
    only counts in the staff organization.
 3. **Migration.** `scripts/migrate.ts` runs better-auth's `getMigrations`, which creates
    `entitlementSnapshot`, `entitlementOverride` and `entitlementUsage`.
-4. **Client plugin.** `src/lib/auth-client.ts` adds `entitlementsClient()`.
+4. **Client plugin.** `src/lib/auth-client.ts` adds `entitlementsClient()` and `inboxClient()`.
 5. **First `hasFeature` call.** `src/lib/actions.ts` is a server function that checks
    `entitlements.hasFeature(organizationId, "exports")` before exporting.
 
@@ -51,6 +56,7 @@ its limits and the meter update at once.
   `consumeUsage(organizationId, "apiCalls")` and returns the refusal (`reason: "limit_reached"`,
   `upgradeTo`); `simulateCheckout` stands in for a completed checkout (below).
 - `src/lib/demo-source.ts`: the demo billing source (below).
+- `src/routes/__root.tsx`: the header's `InboxButton` (the bell) from `@byo-oss/notifications/react`.
 - `src/routes/plan.tsx`: `useEntitlements`, a `UsageMeter` per metered key, `EntitlementGate`
   around **Export data** with an upgrade fallback, and **Simulate checkout to Pro**, which calls
   `simulateCheckout` and then `refresh()`.
@@ -96,7 +102,7 @@ remove `entitlements()` from `src/lib/auth-options.ts`; better-auth's own tables
 `pnpm-workspace.yaml` overrides `@byo-oss/entitlements` to
 `.tarballs/byo-oss-entitlements-0.5.0.tgz`, packed from the package's checkout, so the example
 runs against what would be published. Pack it into `.tarballs/` (git-ignored) before
-`pnpm install`. `@byo-oss/core` and `@byo-oss/notifications` come from npm. To use the published package, delete the
+`pnpm install`. `@byo-oss/core` and `@byo-oss/notifications` (^0.15.0) come from npm. To use the published package, delete the
 `overrides` block.
 
 ## End-to-end tests
@@ -117,7 +123,8 @@ The runner starts the app on a free port against a fresh `e2e.db` (migrated and 
 - staff set an `exports` override and the customer's gate unlocks (and the server's
   `hasFeature` allows the export);
 - three API calls are accepted, the fourth is refused with `limit_reached`, and the meter stays
-  at 3 of 3;
+  at 3 of 3, and the first refusal put "Usage limit reached: apiCalls" in the customer's inbox
+  (opened from the **Notifications** bell);
 - staff remove the override;
 - after **Simulate checkout to Pro**, the customer's Plan page shows Pro, the `apiCalls` limit of
   10000, the meter at 3 of 10,000 and the unlocked export;

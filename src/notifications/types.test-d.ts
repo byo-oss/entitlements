@@ -57,3 +57,10 @@ inbox({
 // `recipients` is required.
 // @ts-expect-error recipients missing
 entitlementsNotificationHandler({ notify: async () => undefined });
+
+// The catalog drops straight into `inbox({ types })`, with and without a channel.
+inbox({
+  channels: { mail: { deliver: async (): Promise<void> => {} } },
+  types: entitlementsNotificationTypes({ emailChannel: "mail" }),
+});
+inbox({ types: entitlementsNotificationTypes() });

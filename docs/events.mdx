@@ -28,15 +28,16 @@ Events fire only for writes that are durable:
 - A write that joined your `runWithTransaction` (an override write, or a sweep) queues its event with better-auth's `queueAfterTransactionHook`. It is handed to `onEvent` once the transaction commits, and dropped if it rolls back.
 - An `onEvent` that throws after the commit is logged and fails nothing.
 
-## Telling owners about a limit
+## Notifying members
 
-Use the notifications bridge, `@byo-oss/entitlements/notifications`. It exports a catalog function and an `onEvent` handler, and takes no dependency on [`@byo-oss/notifications`](https://github.com/byo-oss/notifications): you pass `notify` in. `auth.api.notify` exists only when that package is installed and its `inbox()` plugin is in `plugins`.
+Use the notifications bridge, `@byo-oss/entitlements/notifications`. It exports a catalog function and an `onEvent` handler, and takes no dependency on [`@byo-oss/notifications`](https://github.com/byo-oss/notifications): you pass `notify` in. `auth.api.notify` exists only when that package is installed and its `inbox()` plugin is in `plugins`. The catalog needs `@byo-oss/notifications` 0.15.0 or later.
 
 - `entitlementsNotificationTypes({ emailChannel? })` returns the catalog entries for `entitlements.usage.limit_reached` (in-app, plus an email at most once a day when you name `emailChannel`) and `entitlements.plan.changed` (in-app only). Spread them into `inbox({ types })`.
 - `entitlementsNotificationHandler({ notify, recipients, render?, onError? })` goes on `entitlements({ onEvent })`, not on `inbox({ onEvent })`, which only receives `notifications.*` events. It handles those two event types and ignores the rest.
 - `recipients` is required and has no default role names: `{ roles: [...] }` with at least one role, or a function that returns `{ userIds }` or `{ roles }` for the event. Derive the roles from a permission, as below, rather than hard-coding names. Every send carries the event's `organizationId`, so membership is checked, and an empty result skips the notice instead of reaching everyone.
-- `{ roles }` is one org-wide `notify`, so it counts against notifications' `maxFanout`, which counts members before the role filter. An organization larger than that should return `{ userIds }`: one `notify` per id, where a failing send goes to `onError` (default `console.error`) and the rest still go out.
-- `render(event)` replaces the text, or returns `null` to skip the notice.
+- `{ roles }` is one org-wide `notify`, so it counts against notifications' `maxFanout`, which counts members before the role filter. An organization larger than that should return `{ userIds }`: one `notify` per distinct id. A failing send, whether one id or the whole `{ roles }` send (for example `FAN_OUT_LIMIT_EXCEEDED`, where `onError` gets no `userId`), goes to `onError` (default `console.error`) and the rest still go out. An `onError` that throws is logged and ignored.
+- `render(event)` replaces the text, or returns `null` to skip the notice. Only `title`, `body`, `href` and `data` are used; the organization, type and recipients always come from the event and `recipients`.
+- After a billing-source switch the first snapshot's `from` falls back to `defaultPlan`, so a `plan.changed` notice can claim "free to pro" for an organization that was already paying. Have `render` return `null` during the migration.
 
 `notify` is a closure, never `auth.api.notify` itself: the handler is built before `auth` exists.
 
