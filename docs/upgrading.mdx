@@ -7,16 +7,12 @@ order: 3
 
 Each section covers one release, newest first. Read the sections between your current version and the latest. The docs describe the latest published release. Sections marked next describe main, which isn't published yet.
 
-<Next>
-
 ## 0.5.0
 
 Additive: no migration of entitlements' own tables, and nothing you use changes. Before 1.0 a caret range doesn't cross minors, so widen `^0.4.0` to `^0.5.0`.
 
 - **`@byo-oss/entitlements/notifications`** is a new entry with `entitlementsNotificationTypes` and `entitlementsNotificationHandler`, which turn `entitlements.usage.limit_reached` and `entitlements.plan.changed` into `@byo-oss/notifications` (0.15.0 or later) notices. It imports nothing from notifications: you pass `notify` in.
 - **Adopting it can add a table.** If `inbox()` had no `types` before, spreading the catalog into `types` adds notifications' `notificationPreference` table and turns preferences on. Re-run `npx @better-auth/cli migrate` (or `generate` and your Drizzle or Prisma flow) with the same `types` in the config the CLI reads, before you deploy, or every `notify` fails until the table exists. See notifications' [Upgrading to 0.15](https://byo.dev/docs/notifications/upgrading).
-
-</Next>
 
 ## 0.4.0
 
