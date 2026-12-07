@@ -72,6 +72,12 @@ test(
     ).toBeVisible();
     // a refusal is never counted
     await expect(screen.getByText("3 of 3 API calls used this month")).toBeVisible();
+
+    // the first refusal emitted limit_reached; the bridge turned it into an inbox
+    // row for the organization's owner, who is the signed-in customer
+    await screen.getByRole("button", "Notifications").tap();
+    await expect(screen.getByText("Usage limit reached: apiCalls")).toBeVisible();
+    await screen.getByRole("button", "Notifications").press("Escape");
     await signOut();
 
     // staff: remove the override; the feature is off again

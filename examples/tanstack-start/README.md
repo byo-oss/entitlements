@@ -3,21 +3,24 @@
 TanStack Start + better-auth (SQLite via `node:sqlite`) + `@byo-oss/entitlements`, with an
 end-to-end suite that proves the wiring: a customer organization on Free sees a gated feature's
 upgrade prompt, staff set an override that unlocks it, API calls past the plan's limit are refused,
-a simulated checkout moves the organization to Pro, and the export and uninstall script leaves no
-entitlements tables behind.
+a simulated checkout moves the organization to Pro, the notifications bridge puts a "Usage limit
+reached" notice in the owner's inbox, and the export and uninstall script leaves no entitlements
+tables behind.
 
 Needs Node 22.13+ (for `node:sqlite` and running `.ts` scripts; 22.18+ strips types by default).
 
 ```
 pnpm install
-pnpm migrate     # creates example.db (better-auth, organization and entitlements tables)
+pnpm migrate     # creates example.db (better-auth, organization, entitlements and inbox tables)
 pnpm seed        # a customer organization on Free, a staff organization, a user for each
 pnpm dev         # http://localhost:3000
 ```
 
 Sign in as the customer (`customer@example.dev` / `customer-password-123`) and open **Plan**: the
 plan's limits, a usage meter for API calls, **Call the API** (3 calls a month on Free, then
-refused) and the gated **Exports** section. Sign out, sign in as staff (`staff@example.dev` /
+refused) and the gated **Exports** section. After the fourth call is refused, the bell in the
+header (**Notifications**) shows "Usage limit reached: apiCalls": the customer owns `acme-org`,
+and its owner and admins are told. Sign out, sign in as staff (`staff@example.dev` /
 `staff-password-123`), open **Staff** and set an `exports` override on the customer's
 organization; the customer's Plan page now shows **Export data**. Remove it again from the same
 page. Back as the customer, **Simulate checkout to Pro** moves the organization to Pro: the plan,
@@ -30,14 +33,19 @@ its limits and the meter update at once.
    `projects` capacity, `retentionDays` a value). `src/lib/auth-options.ts` installs
    `organization({ ac, roles })` and then `entitlements({ catalog, source, staffOrganizationId })`,
    with the demo billing source (below). `organization()` comes first: migrations create tables in
-   plugin order.
+   plugin order. The same file installs `inbox()` from `@byo-oss/notifications` (an email channel
+   that only logs) with `entitlementsNotificationTypes({ emailChannel: "email" })` as its `types`,
+   and sets `onEvent: entitlementsNotificationHandler(...)` on `entitlements()`, so a reached limit
+   or a plan change notifies the roles that may update the organization (owner and admin).
 2. **Statements into `ac`.** `src/lib/access.ts` spreads `entitlementsStatements` (from
    `@byo-oss/entitlements`) into
    `createAccessControl`. Every role gets `read`; `owner` and `admin` also get `override`, which
    only counts in the staff organization.
 3. **Migration.** `scripts/migrate.ts` runs better-auth's `getMigrations`, which creates
-   `entitlementSnapshot`, `entitlementOverride` and `entitlementUsage`.
-4. **Client plugin.** `src/lib/auth-client.ts` adds `entitlementsClient()`.
+   `entitlementSnapshot`, `entitlementOverride` and `entitlementUsage`, and the inbox's
+   `notification`, `notificationDelivery`, `inboxPresence` and `notificationPreference` (the last
+   because `inbox()` has `types`).
+4. **Client plugin.** `src/lib/auth-client.ts` adds `entitlementsClient()` and `inboxClient()`.
 5. **First `hasFeature` call.** `src/lib/actions.ts` is a server function that checks
    `entitlements.hasFeature(organizationId, "exports")` before exporting.
 
@@ -51,6 +59,7 @@ its limits and the meter update at once.
   `consumeUsage(organizationId, "apiCalls")` and returns the refusal (`reason: "limit_reached"`,
   `upgradeTo`); `simulateCheckout` stands in for a completed checkout (below).
 - `src/lib/demo-source.ts`: the demo billing source (below).
+- `src/routes/__root.tsx`: the header's `InboxButton` (the bell) from `@byo-oss/notifications/react`.
 - `src/routes/plan.tsx`: `useEntitlements`, a `UsageMeter` per metered key, `EntitlementGate`
   around **Export data** with an upgrade fallback, and **Simulate checkout to Pro**, which calls
   `simulateCheckout` and then `refresh()`.
@@ -89,14 +98,21 @@ The script runs `exportEntitlementsData` for every organization, paging until `n
 null, and writes the rows (snapshots, overrides with their authors' emails, usage) to
 `EXPORT_PATH` (default `./entitlements-export.json`). Then it drops `entitlementUsage`,
 `entitlementOverride` and `entitlementSnapshot`, in that order, and prints the counts. Afterwards
-remove `entitlements()` from `src/lib/auth-options.ts`; better-auth's own tables are untouched.
+remove `entitlements()` from `src/lib/auth-options.ts`, which takes its `onEvent` handler with it;
+better-auth's own tables are untouched. If you need the opt-outs, export them first with
+`exportNotificationPreferencesData`, while `types` is still set. Then, in the same file, remove the
+`@byo-oss/entitlements/notifications` import and stop passing `types` to `inbox()`: the bridge's
+entries are its only types, so preferences turn off, and `deleteNotificationPreferences` would
+throw, so don't call it. After that change is running, drop `notificationPreference` as
+`@byo-oss/notifications`' uninstall says. The example renders no preference UI, so there is none to
+remove.
 
 ## Packed tarball
 
 `pnpm-workspace.yaml` overrides `@byo-oss/entitlements` to
-`.tarballs/byo-oss-entitlements-0.4.0.tgz`, packed from the package's checkout, so the example
+`.tarballs/byo-oss-entitlements-0.5.0.tgz`, packed from the package's checkout, so the example
 runs against what would be published. Pack it into `.tarballs/` (git-ignored) before
-`pnpm install`. `@byo-oss/core` comes from npm. To use the published package, delete the
+`pnpm install`. `@byo-oss/core` and `@byo-oss/notifications` (^0.15.0) come from npm. To use the published package, delete the
 `overrides` block.
 
 ## End-to-end tests
@@ -117,7 +133,8 @@ The runner starts the app on a free port against a fresh `e2e.db` (migrated and 
 - staff set an `exports` override and the customer's gate unlocks (and the server's
   `hasFeature` allows the export);
 - three API calls are accepted, the fourth is refused with `limit_reached`, and the meter stays
-  at 3 of 3;
+  at 3 of 3, and the first refusal put "Usage limit reached: apiCalls" in the customer's inbox
+  (opened from the **Notifications** bell);
 - staff remove the override;
 - after **Simulate checkout to Pro**, the customer's Plan page shows Pro, the `apiCalls` limit of
   10000, the meter at 3 of 10,000 and the unlocked export;

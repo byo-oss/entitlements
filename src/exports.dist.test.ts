@@ -29,12 +29,17 @@ const EXPECTED = {
     "entitlementsStatements",
     "upgradeTo",
   ],
+  "./notifications": [
+    "entitlementsNotificationHandler",
+    "entitlementsNotificationTypes",
+  ],
 } as const;
 
 const FILES = {
   ".": "index",
   "./catalog": "catalog",
   "./client": "client",
+  "./notifications": "notifications/index",
 } as const;
 
 /** Catalog helpers that stay internal to the package (contracts §2). */

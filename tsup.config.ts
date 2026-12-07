@@ -20,6 +20,7 @@ export default defineConfig([
       catalog: "src/catalog-entry.ts",
       client: "src/client.ts",
       "stripe/index": "src/stripe/index.ts",
+      "notifications/index": "src/notifications/index.ts",
     },
     format: ["esm", "cjs"],
     dts: true,

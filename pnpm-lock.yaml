@@ -186,8 +186,8 @@ importers:
         specifier: ^2.5.15
         version: 2.5.15
       '@byo-oss/notifications':
-        specifier: ^0.9.0
-        version: 0.9.0(better-auth@1.7.16(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@4.1.12(@types/node@22.20.5)(happy-dom@21.0.3)(vite@8.3.4(@types/node@22.20.5)(esbuild@0.27.7))))(react@19.3.1)(vitest@4.1.12(@types/node@22.20.5)(happy-dom@21.0.3)(vite@8.3.4(@types/node@22.20.5)(esbuild@0.27.7)))
+        specifier: ^0.15.0
+        version: 0.15.0(@better-auth/core@1.7.16(@better-auth/utils@0.5.1)(@better-fetch/fetch@1.3.3)(better-call@1.4.5(zod@4.6.7))(jose@6.2.13)(kysely@0.28.18)(nanostores@1.5.5))(better-auth@1.7.16(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@4.1.12(@types/node@22.20.5)(happy-dom@21.0.3)(vite@8.3.4(@types/node@22.20.5)(esbuild@0.27.7))))(react@19.3.1)(vitest@4.1.12(@types/node@22.20.5)(happy-dom@21.0.3)(vite@8.3.4(@types/node@22.20.5)(esbuild@0.27.7)))
       '@electric-sql/pglite':
         specifier: ^0.5.10
         version: 0.5.10
@@ -449,13 +449,32 @@ packages:
     peerDependencies:
       better-auth: ^1.7.16
 
-  '@byo-oss/notifications@0.9.0':
-    resolution: {integrity: sha512-MKiT1V3nrHRkP7mWoFgIpS3q3f3ODHiHkrCY5EoXhMAY2DxmpMifAXKua2i9jxYqvpaacg0dLxUUDtgAIeSe1w==}
+  '@byo-oss/mailer@0.2.0':
+    resolution: {integrity: sha512-X+u/G/IjZQ0NXA7emzQ1U0yO96u4Oc7pzXyyQR8fcrQePpvm3Xqiz9xYQxffK2JW7f8gw80K/qCXGWhDr2XvQg==}
+    engines: {node: '>=20'}
     peerDependencies:
-      '@wraps.dev/email': '>=0.15.0'
-      better-auth: ^1.6.23
-      react: '>=18'
+      '@aws-sdk/client-sesv2': ^3.527.0
+      '@opencoredev/email-sdk': ^3.0.0
+      '@wraps.dev/email': '>=0.15.1'
       vitest: '>=3'
+    peerDependenciesMeta:
+      '@aws-sdk/client-sesv2':
+        optional: true
+      '@opencoredev/email-sdk':
+        optional: true
+      '@wraps.dev/email':
+        optional: true
+      vitest:
+        optional: true
+
+  '@byo-oss/notifications@0.15.0':
+    resolution: {integrity: sha512-dEics8JMnZKrdoVF27pYJQNZ4xOPKE2q88qx1wTFGAPHKXYk5fh9/+1VuW/WB8AwYOXEJw5l2GNzoBH4/kXVzg==}
+    peerDependencies:
+      '@better-auth/core': ^1.7.16
+      '@wraps.dev/email': '>=0.15.1'
+      better-auth: ^1.7.16
+      react: '>=18'
+      vitest: ^4.1.12 || >=5.0.3
     peerDependenciesMeta:
       '@wraps.dev/email':
         optional: true
@@ -2163,13 +2182,23 @@ snapshots:
     dependencies:
       better-auth: 1.7.16(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@4.1.12(@types/node@22.20.5)(happy-dom@21.0.3)(vite@8.3.4(@types/node@22.20.5)(esbuild@0.27.7)))
 
-  '@byo-oss/notifications@0.9.0(better-auth@1.7.16(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@4.1.12(@types/node@22.20.5)(happy-dom@21.0.3)(vite@8.3.4(@types/node@22.20.5)(esbuild@0.27.7))))(react@19.3.1)(vitest@4.1.12(@types/node@22.20.5)(happy-dom@21.0.3)(vite@8.3.4(@types/node@22.20.5)(esbuild@0.27.7)))':
+  '@byo-oss/mailer@0.2.0(vitest@4.1.12(@types/node@22.20.5)(happy-dom@21.0.3)(vite@8.3.4(@types/node@22.20.5)(esbuild@0.27.7)))':
+    optionalDependencies:
+      vitest: 4.1.12(@types/node@22.20.5)(happy-dom@21.0.3)(vite@8.3.4(@types/node@22.20.5)(esbuild@0.27.7))
+
+  '@byo-oss/notifications@0.15.0(@better-auth/core@1.7.16(@better-auth/utils@0.5.1)(@better-fetch/fetch@1.3.3)(better-call@1.4.5(zod@4.6.7))(jose@6.2.13)(kysely@0.28.18)(nanostores@1.5.5))(better-auth@1.7.16(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@4.1.12(@types/node@22.20.5)(happy-dom@21.0.3)(vite@8.3.4(@types/node@22.20.5)(esbuild@0.27.7))))(react@19.3.1)(vitest@4.1.12(@types/node@22.20.5)(happy-dom@21.0.3)(vite@8.3.4(@types/node@22.20.5)(esbuild@0.27.7)))':
     dependencies:
+      '@better-auth/core': 1.7.16(@better-auth/utils@0.5.1)(@better-fetch/fetch@1.3.3)(better-call@1.4.5(zod@4.6.7))(jose@6.2.13)(kysely@0.28.18)(nanostores@1.5.5)
+      '@byo-oss/core': 0.2.0(better-auth@1.7.16(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@4.1.12(@types/node@22.20.5)(happy-dom@21.0.3)(vite@8.3.4(@types/node@22.20.5)(esbuild@0.27.7))))
+      '@byo-oss/mailer': 0.2.0(vitest@4.1.12(@types/node@22.20.5)(happy-dom@21.0.3)(vite@8.3.4(@types/node@22.20.5)(esbuild@0.27.7)))
       better-auth: 1.7.16(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@4.1.12(@types/node@22.20.5)(happy-dom@21.0.3)(vite@8.3.4(@types/node@22.20.5)(esbuild@0.27.7)))
       zod: 4.6.7
     optionalDependencies:
       react: 19.3.1
       vitest: 4.1.12(@types/node@22.20.5)(happy-dom@21.0.3)(vite@8.3.4(@types/node@22.20.5)(esbuild@0.27.7))
+    transitivePeerDependencies:
+      - '@aws-sdk/client-sesv2'
+      - '@opencoredev/email-sdk'
 
   '@electric-sql/pglite@0.5.10': {}
 

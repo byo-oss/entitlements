@@ -280,7 +280,7 @@ async function createSnapshot(
  * (`isEntitled` + aliases + `defaultPlan`; overrides not included) differs
  * between `before` and `after`. A missing `before`, or one written by
  * another source (which resolution treats as missing), resolves to
- * `defaultPlan`. Shared by `writeSnapshot` and the sweep (N07). `adapter`
+ * `defaultPlan`. Shared by `writeSnapshot` and the sweep. `adapter`
  * is the one the write used: inside a caller's transaction the event fires
  * after it commits (`emit`). Never throws: a throwing `isEntitled` is logged
  * and nothing is emitted.
