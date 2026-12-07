@@ -99,12 +99,13 @@ null, and writes the rows (snapshots, overrides with their authors' emails, usag
 `EXPORT_PATH` (default `./entitlements-export.json`). Then it drops `entitlementUsage`,
 `entitlementOverride` and `entitlementSnapshot`, in that order, and prints the counts. Afterwards
 remove `entitlements()` from `src/lib/auth-options.ts`, which takes its `onEvent` handler with it;
-better-auth's own tables are untouched. In the same file remove the
+better-auth's own tables are untouched. If you need the opt-outs, export them first with
+`exportNotificationPreferencesData`, while `types` is still set. Then, in the same file, remove the
 `@byo-oss/entitlements/notifications` import and stop passing `types` to `inbox()`: the bridge's
 entries are its only types, so preferences turn off, and `deleteNotificationPreferences` would
-throw, so don't call it. Then drop `notificationPreference` as `@byo-oss/notifications`' uninstall
-says (export the opt-outs first with `exportNotificationPreferencesData`, while `types` is still
-set, if you need them). The example renders no preference UI, so there is none to remove.
+throw, so don't call it. After that change is running, drop `notificationPreference` as
+`@byo-oss/notifications`' uninstall says. The example renders no preference UI, so there is none to
+remove.
 
 ## Packed tarball
 

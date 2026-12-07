@@ -80,7 +80,7 @@ const remainingOf = (limit: LimitValue, used: number): number | "unlimited" =>
 
 /**
  * `upgradeTo` for a check result: only plans strictly better on that key
- * than the organization's current plan (PRD A5(b), RC review 2 NB5).
+ * than the organization's current plan.
  * - A feature: the plans that include it, without the current plan (which
  *   can include it when an override or the hook turned it off).
  * - A limit: the plans whose catalog value is `"unlimited"` or at least
@@ -191,9 +191,9 @@ async function ensureBucket(
  * once; refused calls don't count `used` but increment `refused`, and the
  * first refusal per period emits `entitlements.usage.limit_reached`. A
  * refusal answers `reason: "limit_reached"`, or `"not_in_plan"` when the
- * limit is 0 (PRD A5(c); it still counts toward `refused` and emits).
+ * limit is 0 (it still counts toward `refused` and emits).
  * `upgradeTo` lists only plans above the current plan's catalog value for
- * the key, never the current plan (A5(b), `upgradeFrom`).
+ * the key, never the current plan (`upgradeFrom`).
  * An id that isn't an organization (`state.known` false, or no
  * `organization` row when the bucket would be created) answers
  * `{ allowed: false, reason: "not_in_plan", upgradeTo: [] }` and writes

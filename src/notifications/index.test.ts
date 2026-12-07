@@ -330,7 +330,13 @@ describe("entitlementsNotificationHandler", () => {
   it("sends nothing and reports once for a recipients result that is not { roles } or { userIds } arrays", async () => {
     const { notify } = fake();
     const onError = vi.fn();
-    for (const result of [{ userIds: "u1" }, null, {}, { roles: "owner" }]) {
+    for (const result of [
+      { userIds: "u1" },
+      null,
+      {},
+      { roles: "owner" },
+      { roles: [], userIds: ["u1"] },
+    ]) {
       await entitlementsNotificationHandler({
         notify,
         recipients: async () => result as never,
@@ -338,7 +344,7 @@ describe("entitlementsNotificationHandler", () => {
       })(planEvent());
     }
     expect(notify).not.toHaveBeenCalled();
-    expect(onError).toHaveBeenCalledTimes(4);
+    expect(onError).toHaveBeenCalledTimes(5);
   });
 
   it("logs a dropped user id to console.error without blaming roles when no onError is given", async () => {
@@ -373,6 +379,10 @@ describe("entitlementsNotificationHandler", () => {
     expect(spy).toHaveBeenCalledWith(
       expect.stringContaining("onError threw"),
       new Error("onError broke"),
+    );
+    expect(spy).toHaveBeenCalledWith(
+      expect.stringContaining("notify failed for u1"),
+      new Error("boom"),
     );
     spy.mockRestore();
   });

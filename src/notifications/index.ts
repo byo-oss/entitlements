@@ -114,7 +114,7 @@ export type EntitlementsNotificationHandlerOptions = {
    * A `{ roles }` send that fails (for example `FAN_OUT_LIMIT_EXCEEDED`) goes
    * to `onError` like any other. From a function, each id or role that isn't
    * a non-empty string is dropped and reported to `onError`, and a result
-   * that isn't `{ roles: [...] }` or `{ userIds: [...] }` sends nothing and
+   * that isn't exactly one of `{ roles: [...] }` or `{ userIds: [...] }` sends nothing and
    * is reported; nothing left means no send.
    */
   recipients:
@@ -213,6 +213,10 @@ export function entitlementsNotificationHandler(
           );
       } catch (onErrorError) {
         console.error(`${PREFIX} onError threw`, onErrorError);
+        console.error(
+          `${PREFIX} ${userId ? `notify failed for ${userId}` : "notification not sent"}`,
+          error,
+        );
       }
     };
     const invalid = (what: string) =>
@@ -227,11 +231,12 @@ export function entitlementsNotificationHandler(
       const roles = (result as { roles?: unknown } | null)?.roles;
       const userIds = (result as { userIds?: unknown } | null)?.userIds;
       if (
-        roles !== undefined ? !Array.isArray(roles) : !Array.isArray(userIds)
+        (roles !== undefined && userIds !== undefined) ||
+        (roles !== undefined ? !Array.isArray(roles) : !Array.isArray(userIds))
       ) {
         await fail(
           invalid(
-            `${describe(result)}, not { roles: [...] } or { userIds: [...] }; nothing was sent`,
+            `${describe(result)}, not exactly one of { roles: [...] } or { userIds: [...] }; nothing was sent`,
           ),
         );
         return;
