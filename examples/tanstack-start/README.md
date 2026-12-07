@@ -11,18 +11,19 @@ Needs Node 22.13+ (for `node:sqlite` and running `.ts` scripts; 22.18+ strips ty
 
 ```
 pnpm install
-pnpm migrate     # creates example.db (better-auth, organization and entitlements tables)
+pnpm migrate     # creates example.db (better-auth, organization, entitlements and inbox tables)
 pnpm seed        # a customer organization on Free, a staff organization, a user for each
 pnpm dev         # http://localhost:3000
 ```
 
 Sign in as the customer (`customer@example.dev` / `customer-password-123`) and open **Plan**: the
 plan's limits, a usage meter for API calls, **Call the API** (3 calls a month on Free, then
-refused) and the gated **Exports** section. Sign out, sign in as staff (`staff@example.dev` /
+refused) and the gated **Exports** section. After the fourth call is refused, the bell in the
+header (**Notifications**) shows "Usage limit reached: apiCalls": the customer owns `acme-org`,
+and its owner and admins are told. Sign out, sign in as staff (`staff@example.dev` /
 `staff-password-123`), open **Staff** and set an `exports` override on the customer's
 organization; the customer's Plan page now shows **Export data**. Remove it again from the same
-page. After the fourth call is refused, the bell in the header (**Notifications**) shows
-"Usage limit reached: apiCalls". Back as the customer, **Simulate checkout to Pro** moves the organization to Pro: the plan,
+page. Back as the customer, **Simulate checkout to Pro** moves the organization to Pro: the plan,
 its limits and the meter update at once.
 
 ## The five setup steps
@@ -41,7 +42,9 @@ its limits and the meter update at once.
    `createAccessControl`. Every role gets `read`; `owner` and `admin` also get `override`, which
    only counts in the staff organization.
 3. **Migration.** `scripts/migrate.ts` runs better-auth's `getMigrations`, which creates
-   `entitlementSnapshot`, `entitlementOverride` and `entitlementUsage`.
+   `entitlementSnapshot`, `entitlementOverride` and `entitlementUsage`, and the inbox's
+   `notification`, `notificationDelivery`, `inboxPresence` and `notificationPreference` (the last
+   because `inbox()` has `types`).
 4. **Client plugin.** `src/lib/auth-client.ts` adds `entitlementsClient()` and `inboxClient()`.
 5. **First `hasFeature` call.** `src/lib/actions.ts` is a server function that checks
    `entitlements.hasFeature(organizationId, "exports")` before exporting.
@@ -95,7 +98,13 @@ The script runs `exportEntitlementsData` for every organization, paging until `n
 null, and writes the rows (snapshots, overrides with their authors' emails, usage) to
 `EXPORT_PATH` (default `./entitlements-export.json`). Then it drops `entitlementUsage`,
 `entitlementOverride` and `entitlementSnapshot`, in that order, and prints the counts. Afterwards
-remove `entitlements()` from `src/lib/auth-options.ts`; better-auth's own tables are untouched.
+remove `entitlements()` from `src/lib/auth-options.ts`, which takes its `onEvent` handler with it;
+better-auth's own tables are untouched. In the same file remove the
+`@byo-oss/entitlements/notifications` import and stop passing `types` to `inbox()`: the bridge's
+entries are its only types, so preferences turn off, and `deleteNotificationPreferences` would
+throw, so don't call it. Then drop `notificationPreference` as `@byo-oss/notifications`' uninstall
+says (export the opt-outs first with `exportNotificationPreferencesData`, while `types` is still
+set, if you need them). The example renders no preference UI, so there is none to remove.
 
 ## Packed tarball
 

@@ -336,7 +336,7 @@ export async function sweep(): Promise<void> {
 
 ## Events (onEvent; best-effort, at most once, in-process; no free text)
 
-- entitlements.plan.changed { from, to, status }: snapshot writes only. Overrides never emit it, so a plan override changes the resolved plan without this event.
+- entitlements.plan.changed { from, to, status }: snapshot writes only, including an organization's first snapshot when it already pays (from = defaultPlan). Overrides never emit it, so a plan override changes the resolved plan without this event.
 - entitlements.override.set { kind, key, value, expiresAt }
 - entitlements.override.removed { kind, key } (expiry emits nothing)
 - entitlements.usage.limit_reached { key, limit, periodEnd } (first refusal per period)
@@ -344,8 +344,9 @@ export async function sweep(): Promise<void> {
 To notify members, use the bridge in @byo-oss/entitlements/notifications (no dependency on @byo-oss/notifications; notify is passed in; auth.api.notify exists only when inbox() is in plugins; needs @byo-oss/notifications 0.15.0 or later).
 - entitlementsNotificationTypes({ emailChannel? }): catalog entries for entitlements.usage.limit_reached (in-app; email throttled to one a day when emailChannel is set) and entitlements.plan.changed (in-app only). Spread into inbox({ types }).
 - entitlementsNotificationHandler({ notify, recipients, render?, onError? }): the entitlements() onEvent (not inbox({ onEvent })). Handles those two types, ignores the rest. notify is a closure: (input): Promise<unknown> => auth.api.notify(input), because the handler is built before auth exists.
-- recipients (required, no default role names): { roles: [...] } (non-empty, checked at creation) or an async function returning { userIds } or { roles }. Derive roles from a permission rather than hard-coding names. Every send carries organizationId; an empty result skips the notice. { roles } is one org-wide notify and counts against notifications' maxFanout (members counted before the role filter): an organization larger than that returns { userIds } (one notify per distinct id). A failing send, one id or the whole { roles } send (onError gets no userId), goes to onError (default console.error); a throwing onError is logged and ignored.
-- render(event) replaces the text (only title, body, href, data are used; organization, type and recipients always come from the event); return null to skip. After a billing-source switch the first plan.changed can claim "free to pro" (from falls back to defaultPlan): return null during the migration.
+- recipients (required, no default role names): { roles: [...] } (non-empty, checked at creation) or an async function returning { userIds } or { roles }. Derive roles from a permission rather than hard-coding names. Every send carries organizationId. From a function, each id or role that is not a non-empty string is dropped and reported to onError, and a result that is not { roles: [...] } or { userIds: [...] } sends nothing and is reported; an empty result, or nothing left after dropping, skips the notice. { roles } is one org-wide notify and counts against notifications' maxFanout (members counted before the role filter): an organization larger than that returns { userIds } (one notify per distinct id). A failing send, one id or the whole { roles } send (onError gets no userId), goes to onError (default console.error). onError may be async and is awaited; one that throws or rejects is logged and ignored.
+- render(event) replaces the text (only title, body, href, data are used; organization, type and recipients always come from the event); return null to skip.
+- An organization's first snapshot has from = defaultPlan, so plan.changed can claim "free to pro" for an organization already paying: on the first sync under a new billing source (another source's snapshot counts as none) and on first install over existing subscribers. While migrating, skip entitlements.plan.changed and keep limit_reached: in your onEvent, pass every event except entitlements.plan.changed to the handler. render can't do it alone: null skips both types, and the default text is not exported.
 
 ```ts
 // lib/auth-notify.ts
@@ -456,6 +457,7 @@ export const auth = betterAuth({
 
 - exportEntitlementsData: limit 1-1000; offset paging over id, so a row deleted mid-export can shift later rows; one model per page (page.snapshots, page.overrides with createdByEmail and removedByEmail, page.usage). The catalog is not exported.
 - Uninstall: remove the plugin, then drop entitlementUsage, entitlementOverride, entitlementSnapshot (in that order; none references another).
+- Uninstall with the notifications bridge: remove entitlementsNotificationHandler from onEvent (sent notices stay). Other types remain in inbox({ types }) → remove the entitlementsNotificationTypes() spread, deploy, then once nothing sends them call deleteNotificationPreferences(auth, { type }) from @byo-oss/notifications for entitlements.usage.limit_reached and for entitlements.plan.changed (it refuses a type still in types). The bridge's entries were the only types → stop passing types to inbox() (types: [] counts as none); preferences turn off (endpoints answer PREFERENCES_DISABLED) and deleteNotificationPreferences throws, so don't call it; notifications' uninstall covers dropping notificationPreference and removing NotificationPreferences/useNotificationPreferences; export opt-outs with exportNotificationPreferencesData before you stop passing types (it throws without it). Then remove the @byo-oss/entitlements/notifications import.
 
 ```ts
 // scripts/lifecycle.ts (server only)

@@ -261,7 +261,123 @@ describe("entitlementsNotificationHandler", () => {
     expect(sent.map((b) => b.userId)).toEqual(["u1", "u2"]);
   });
 
-  it("rejects a bad notify, render, onError or emailChannel at creation", () => {
+  it("drops an empty user id from a recipients function and reports it to onError", async () => {
+    const { notify, sent } = fake();
+    const onError = vi.fn();
+    await entitlementsNotificationHandler({
+      notify,
+      recipients: async () => ({ userIds: ["", "u1"] }),
+      onError,
+    })(planEvent());
+    expect(sent.map((b) => b.userId)).toEqual(["u1"]);
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(String(onError.mock.calls[0]?.[0])).toContain('""');
+    expect(onError.mock.calls[0]?.[1]).not.toHaveProperty("userId");
+  });
+
+  it("never notifies for an undefined user id from a recipients function", async () => {
+    const { notify } = fake();
+    const onError = vi.fn();
+    await entitlementsNotificationHandler({
+      notify,
+      recipients: async () => ({ userIds: [undefined as never] }),
+      onError,
+    })(planEvent());
+    expect(notify).not.toHaveBeenCalled();
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(String(onError.mock.calls[0]?.[0])).toContain("undefined");
+  });
+
+  it("never notifies for an empty role from a recipients function, and sends the valid roles", async () => {
+    const { notify, sent } = fake();
+    const onError = vi.fn();
+    await entitlementsNotificationHandler({
+      notify,
+      recipients: async () => ({ roles: [""] }),
+      onError,
+    })(planEvent());
+    expect(notify).not.toHaveBeenCalled();
+    expect(onError).toHaveBeenCalledTimes(1);
+
+    await entitlementsNotificationHandler({
+      notify,
+      recipients: async () => ({ roles: ["", "billing"] }),
+      onError,
+    })(planEvent());
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ roles: ["billing"] });
+    expect(onError).toHaveBeenCalledTimes(2);
+  });
+
+  it("gives every userIds send a non-empty string userId", async () => {
+    const { notify, sent } = fake();
+    const onError = vi.fn();
+    await entitlementsNotificationHandler({
+      notify,
+      recipients: async () => ({
+        userIds: ["", undefined, null, 5, {}, "u1", "u2"] as never,
+      }),
+      onError,
+    })(planEvent());
+    expect(sent.map((b) => b.userId)).toEqual(["u1", "u2"]);
+    for (const b of sent) {
+      expect(typeof b.userId).toBe("string");
+      expect(b.userId).not.toBe("");
+    }
+    expect(onError).toHaveBeenCalledTimes(5);
+  });
+
+  it("sends nothing and reports once for a recipients result that is not { roles } or { userIds } arrays", async () => {
+    const { notify } = fake();
+    const onError = vi.fn();
+    for (const result of [{ userIds: "u1" }, null, {}, { roles: "owner" }]) {
+      await entitlementsNotificationHandler({
+        notify,
+        recipients: async () => result as never,
+        onError,
+      })(planEvent());
+    }
+    expect(notify).not.toHaveBeenCalled();
+    expect(onError).toHaveBeenCalledTimes(4);
+  });
+
+  it("logs a dropped user id to console.error without blaming roles when no onError is given", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { notify } = fake();
+    await entitlementsNotificationHandler({
+      notify,
+      recipients: async () => ({ userIds: [""] }),
+    })(planEvent());
+    expect(notify).not.toHaveBeenCalled();
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(String(spy.mock.calls[0]?.[0])).not.toContain("for roles");
+    spy.mockRestore();
+  });
+
+  it("awaits an async onError and logs its rejection, then keeps sending", async () => {
+    const sent: string[] = [];
+    const notify = vi.fn(async ({ body }: { body: NotifyBody }) => {
+      if (body.userId === "u1") throw new Error("boom");
+      sent.push(body.userId as string);
+    });
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    await entitlementsNotificationHandler({
+      notify,
+      recipients: async () => ({ userIds: ["u1", "u2"] }),
+      onError: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        throw new Error("onError broke");
+      },
+    })(planEvent());
+    expect(sent).toEqual(["u2"]);
+    expect(spy).toHaveBeenCalledWith(
+      expect.stringContaining("onError threw"),
+      new Error("onError broke"),
+    );
+    spy.mockRestore();
+  });
+
+  it("rejects a bad notify, render or onError at creation", () => {
     const { notify } = fake();
     const recipients = { roles: ["owner"] };
     const prefixed = /^\[@byo-oss\/entitlements\]/;

@@ -112,7 +112,10 @@ export type EntitlementsNotificationHandlerOptions = {
    * counts against the notifications `maxFanout` (members are counted before
    * the role filter); use `userIds` for a larger org. An empty list skips.
    * A `{ roles }` send that fails (for example `FAN_OUT_LIMIT_EXCEEDED`) goes
-   * to `onError` like any other.
+   * to `onError` like any other. From a function, each id or role that isn't
+   * a non-empty string is dropped and reported to `onError`, and a result
+   * that isn't `{ roles: [...] }` or `{ userIds: [...] }` sends nothing and
+   * is reported; nothing left means no send.
    */
   recipients:
     | { roles: string[] }
@@ -125,14 +128,16 @@ export type EntitlementsNotificationHandlerOptions = {
   ) => Promise<EntitlementsNotificationContent | null>;
   /**
    * Called when a `notify` throws: once per failing user, or once for a
-   * failing `{ roles }` send (`userId` is then absent). If `onError` itself
-   * throws, the error is logged to `console.error` and sending continues.
+   * failing `{ roles }` send (`userId` is then absent). Also called, without
+   * `userId`, for each id or role a `recipients` function returned that was
+   * dropped. It may be async: it is awaited. If `onError` throws or rejects,
+   * the error is logged to `console.error` and sending continues.
    * @default console.error
    */
   onError?: (
     error: unknown,
     context: { event: HandledEvent; userId?: string },
-  ) => void;
+  ) => void | Promise<void>;
 };
 
 function defaultContent(event: HandledEvent): EntitlementsNotificationContent {
@@ -149,6 +154,15 @@ function defaultContent(event: HandledEvent): EntitlementsNotificationContent {
     title: `Plan changed from ${from} to ${to}`,
     data: { from, to, status },
   };
+}
+
+/** A value as it appears in an error message; never throws. */
+function describe(value: unknown): string {
+  try {
+    return JSON.stringify(value) ?? String(value);
+  } catch {
+    return Object.prototype.toString.call(value);
+  }
 }
 
 function isHandled(event: { type: string }): event is HandledEvent {
@@ -189,8 +203,54 @@ export function entitlementsNotificationHandler(
     const event = raw;
     const content = render ? await render(event) : defaultContent(event);
     if (!content) return;
-    const target =
-      typeof recipients === "function" ? await recipients(event) : recipients;
+    const fail = async (error: unknown, userId?: string) => {
+      try {
+        if (onError) await onError(error, { event, ...(userId && { userId }) });
+        else
+          console.error(
+            `${PREFIX} ${userId ? `notify failed for ${userId}` : "notification not sent"}`,
+            error,
+          );
+      } catch (onErrorError) {
+        console.error(`${PREFIX} onError threw`, onErrorError);
+      }
+    };
+    const invalid = (what: string) =>
+      new Error(
+        `${PREFIX} entitlementsNotificationHandler: recipients returned ${what}`,
+      );
+
+    let kind: "roles" | "userIds";
+    let ids: unknown[];
+    if (typeof recipients === "function") {
+      const result: unknown = await recipients(event);
+      const roles = (result as { roles?: unknown } | null)?.roles;
+      const userIds = (result as { userIds?: unknown } | null)?.userIds;
+      if (
+        roles !== undefined ? !Array.isArray(roles) : !Array.isArray(userIds)
+      ) {
+        await fail(
+          invalid(
+            `${describe(result)}, not { roles: [...] } or { userIds: [...] }; nothing was sent`,
+          ),
+        );
+        return;
+      }
+      [kind, ids] =
+        roles !== undefined
+          ? ["roles", roles as unknown[]]
+          : ["userIds", userIds as unknown[]];
+    } else {
+      [kind, ids] = ["roles", recipients.roles];
+    }
+    const label = kind === "roles" ? "role" : "user id";
+    const valid: string[] = [];
+    for (const id of ids) {
+      if (typeof id === "string" && id !== "") valid.push(id);
+      else await fail(invalid(`an invalid ${label} ${describe(id)}; skipped`));
+    }
+    if (valid.length === 0) return;
+
     const base = {
       organizationId: event.organizationId,
       type: event.type,
@@ -199,33 +259,19 @@ export function entitlementsNotificationHandler(
       ...(content.href !== undefined && { href: content.href }),
       ...(content.data !== undefined && { data: content.data }),
     };
-    const fail = (error: unknown, userId?: string) => {
+    if (kind === "roles") {
       try {
-        if (onError) onError(error, { event, ...(userId && { userId }) });
-        else
-          console.error(
-            `${PREFIX} notify failed for ${userId ?? "roles"}`,
-            error,
-          );
-      } catch (onErrorError) {
-        console.error(`${PREFIX} onError threw`, onErrorError);
-      }
-    };
-
-    if ("roles" in target) {
-      if (target.roles.length === 0) return;
-      try {
-        await notify({ body: { ...base, roles: target.roles } });
+        await notify({ body: { ...base, roles: valid } });
       } catch (error) {
-        fail(error);
+        await fail(error);
       }
       return;
     }
-    for (const userId of new Set(target.userIds)) {
+    for (const userId of new Set(valid)) {
       try {
         await notify({ body: { ...base, userId } });
       } catch (error) {
-        fail(error, userId);
+        await fail(error, userId);
       }
     }
   };

@@ -17,4 +17,6 @@ DROP TABLE IF EXISTS "entitlementSnapshot";
 
 None references another, so any order works.
 
+If you used the notifications bridge, remove it too: [Removing the bridge](/docs/entitlements/events#removing-the-bridge) says what to do with `inbox({ types })` and members' stored opt-outs.
+
 The plugin adds no columns to better-auth's own tables (`user`, `organization`, `member`) or to the Stripe plugin's, so there is nothing else to clean up.

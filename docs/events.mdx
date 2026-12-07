@@ -34,10 +34,10 @@ Use the notifications bridge, `@byo-oss/entitlements/notifications`. It exports 
 
 - `entitlementsNotificationTypes({ emailChannel? })` returns the catalog entries for `entitlements.usage.limit_reached` (in-app, plus an email at most once a day when you name `emailChannel`) and `entitlements.plan.changed` (in-app only). Spread them into `inbox({ types })`.
 - `entitlementsNotificationHandler({ notify, recipients, render?, onError? })` goes on `entitlements({ onEvent })`, not on `inbox({ onEvent })`, which only receives `notifications.*` events. It handles those two event types and ignores the rest.
-- `recipients` is required and has no default role names: `{ roles: [...] }` with at least one role, or a function that returns `{ userIds }` or `{ roles }` for the event. Derive the roles from a permission, as below, rather than hard-coding names. Every send carries the event's `organizationId`, so membership is checked, and an empty result skips the notice instead of reaching everyone.
-- `{ roles }` is one org-wide `notify`, so it counts against notifications' `maxFanout`, which counts members before the role filter. An organization larger than that should return `{ userIds }`: one `notify` per distinct id. A failing send, whether one id or the whole `{ roles }` send (for example `FAN_OUT_LIMIT_EXCEEDED`, where `onError` gets no `userId`), goes to `onError` (default `console.error`) and the rest still go out. An `onError` that throws is logged and ignored.
+- `recipients` is required and has no default role names: `{ roles: [...] }` with at least one role, or a function that returns `{ userIds }` or `{ roles }` for the event. Derive the roles from a permission, as below, rather than hard-coding names. Every send carries the event's `organizationId`, so membership is checked. From a function, each id or role that isn't a non-empty string is dropped and reported to `onError`, and a result that isn't `{ roles: [...] }` or `{ userIds: [...] }` sends nothing and is reported. An empty result, or one with nothing left after dropping, skips the notice instead of reaching everyone.
+- `{ roles }` is one org-wide `notify`, so it counts against notifications' `maxFanout`, which counts members before the role filter. An organization larger than that should return `{ userIds }`: one `notify` per distinct id. A failing send, whether one id or the whole `{ roles }` send (for example `FAN_OUT_LIMIT_EXCEEDED`, where `onError` gets no `userId`), goes to `onError` (default `console.error`) and the rest still go out. `onError` may be async and is awaited. An `onError` that throws or rejects is logged and ignored.
 - `render(event)` replaces the text, or returns `null` to skip the notice. Only `title`, `body`, `href` and `data` are used; the organization, type and recipients always come from the event and `recipients`.
-- After a billing-source switch the first snapshot's `from` falls back to `defaultPlan`, so a `plan.changed` notice can claim "free to pro" for an organization that was already paying. Have `render` return `null` during the migration.
+- An organization's first snapshot has no earlier plan, so its `from` is `defaultPlan`, and a `plan.changed` notice can claim "free to pro" for an organization that was already paying. That happens on the first sync under a new billing source (a snapshot written by another source counts as none) and when you first install entitlements over existing subscribers. While you migrate, skip `entitlements.plan.changed` and keep `limit_reached`: in your `onEvent`, pass every event except `entitlements.plan.changed` to the handler. `render` can't do this alone: returning `null` skips both types, and the default text isn't exported.
 
 `notify` is a closure, never `auth.api.notify` itself: the handler is built before `auth` exists.
 
@@ -85,3 +85,12 @@ export const auth = betterAuth({
 ```
 
 Several consumers can share `onEvent` through `createEventBus` from `@byo-oss/core`. If your app already has a notification layer, route the events through it instead of calling `notify` directly.
+
+### Removing the bridge
+
+Remove `entitlementsNotificationHandler` from `onEvent`. Notices already sent stay in the inbox. Then take the bridge's entries out of `inbox({ types })`:
+
+- **Other types remain.** Remove the `entitlementsNotificationTypes()` spread and deploy. Once nothing sends the two types, call `deleteNotificationPreferences(auth, { type })` from `@byo-oss/notifications` once for `entitlements.usage.limit_reached` and once for `entitlements.plan.changed`, to clear members' stored opt-outs. It refuses a type that is still in `types`.
+- **The bridge's entries were the only types.** Stop passing `types` to `inbox()` (`types: []` counts as none). Preferences turn off: the preference endpoints answer `PREFERENCES_DISABLED`, and `deleteNotificationPreferences` throws, so don't call it. Notifications' uninstall covers the rest: drop `notificationPreference` and remove `NotificationPreferences` or `useNotificationPreferences` from your UI. To keep the opt-outs, export them with `exportNotificationPreferencesData` before you stop passing `types`; it throws without it too.
+
+Then remove the `@byo-oss/entitlements/notifications` import.
