@@ -19,13 +19,13 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "typescript"
         update-types: ["version-update:semver-major"]
+      # better-auth family: bump by hand, all together. better-call must equal the exact version better-auth@X depends on
+      # (better-auth 1.7.30 -> better-call 1.4.6). Dependabot proposes the latest better-call, which splits the plugin types
+      # across two copies and breaks type-checking. Security updates are not affected by ignore.
+      - dependency-name: "better-auth"
+      - dependency-name: "@better-auth/*"
+      - dependency-name: "better-call"
     groups:
-      # better-auth plugins and the @byo-oss siblings are built against each other: bump them together, reviewed together
-      better-auth:
-        patterns:
-          - "better-auth"
-          - "@better-auth/*"
-          - "better-call"
       byo-packages:
         patterns:
           - "@byo-oss/*"
