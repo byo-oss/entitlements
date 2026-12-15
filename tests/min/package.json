@@ -16,7 +16,7 @@
     "better-call": "1.4.5",
     "kysely": "^0.28.17",
     "kysely-pglite": "^0.6.1",
-    "stripe": "^22",
+    "stripe": "^23",
     "vitest": "5.1.2",
     "zod": "4.6.6"
   }
