@@ -168,6 +168,24 @@ describe("consumeUsage: a concurrent call opens the period's bucket", () => {
     expect(t.error).not.toHaveBeenCalled();
   });
 
+  it("still refuses, once, a call that no longer fits", async () => {
+    const { t, opened } = await raceSetup(3);
+    const result = await t.api.consumeUsage(t.organizationId, "apiCalls", {
+      amount: 3,
+    });
+    expect(opened()).toBe(true);
+    expect(result).toMatchObject({
+      allowed: false,
+      reason: "limit_reached",
+      used: 1,
+    });
+    expect(await t.bucketRow("apiCalls", DAY_START)).toMatchObject({
+      used: 1,
+      refused: 1,
+    });
+    expect(t.limitEvents()).toHaveLength(1);
+  });
+
   it("counts the call on an unlimited key instead of failing", async () => {
     const { t, opened } = await raceSetup("unlimited");
     const result = await t.api.consumeUsage(t.organizationId, "apiCalls");

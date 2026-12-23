@@ -13,7 +13,7 @@ Each section covers one release, newest first. Read the sections between your cu
 
 A bug fix: no migration, no API change, and nothing to change in your code. A `^0.5.0` range picks it up. Every earlier release has the bug.
 
-- **`consumeUsage` no longer refuses calls that overlap at the start of a period.** When an organization's first calls for a key arrived together in a new period, one could be refused with `limit_reached` while still under the limit, and `entitlements.usage.limit_reached` could fire for it. On an `"unlimited"` limit the same overlap answered `reason: "error"`. The call is now counted.
+- **`consumeUsage` no longer refuses calls that overlap at the start of a period.** When an organization's first calls for a key arrived together in a new period, one could be refused with `limit_reached` while still under the limit, and `entitlements.usage.limit_reached` could fire for it. On an `"unlimited"` limit the same overlap answered `reason: "error"`. The call is now counted. A counter that already recorded a false refusal has used up its event, so it won't fire again until that counter's next period.
 
 </Next>
 
