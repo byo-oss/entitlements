@@ -186,9 +186,10 @@ async function ensureBucket(
 
 /**
  * `consumeUsage` (metered keys only), per the PRD's Checks steps 1–4:
- * guarded `incrementOne` first; on `null`, `findOne` the bucket, create it
- * through `singleFlight` keyed by bucket (re-read on a create error), retry
- * once; refused calls don't count `used` but increment `refused`, and the
+ * guarded `incrementOne` first; on `null`, make sure the bucket exists
+ * (created through `singleFlight` keyed by bucket, re-read on a create
+ * error) and retry once, so only a miss against an existing bucket is a
+ * refusal; refused calls don't count `used` but increment `refused`, and the
  * first refusal per period emits `entitlements.usage.limit_reached`. A
  * refusal answers `reason: "limit_reached"`, or `"not_in_plan"` when the
  * limit is 0 (it still counts toward `refused` and emits).
@@ -279,7 +280,10 @@ export async function consumeUsage(
           set: { updatedAt: now },
         });
       let row = await consume();
-      if (!row && !(await findBucket(adapter, bucket))) {
+      if (!row) {
+        // A miss is "no bucket yet" or "the guard refused", and the bucket existing now
+        // doesn't say which: a concurrent call may have just made it. Make sure it exists,
+        // then decide on a consume that ran against it.
         if (!(await ensureBucket(rt, adapter, target))) return unknown();
         row = await consume();
       }
