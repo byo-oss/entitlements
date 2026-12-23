@@ -122,6 +122,79 @@ describe("consumeUsage: concurrent consumption (PRD #12, memory)", () => {
   });
 });
 
+describe("consumeUsage: a concurrent call opens the period's bucket", () => {
+  // The first increment misses because the bucket doesn't exist yet; a
+  // concurrent call creates it before this call looks again. Seeding the row
+  // at that moment stands in for the other call.
+  async function raceSetup(limit: LimitValue) {
+    const ref: {
+      auth?: Parameters<typeof seedUsage>[0];
+      organizationId?: string;
+    } = {};
+    let missed = false;
+    let opened = false;
+    const t = await setup({
+      limits: { apiCalls: limit },
+      adapter: {
+        before: async (call) => {
+          if (call.model !== "entitlementUsage") return;
+          if (call.method === "incrementOne") missed = true;
+          else if (call.method === "findOne" && missed && !opened && ref.auth) {
+            opened = true;
+            await seedUsage(ref.auth, {
+              organizationId: ref.organizationId as string,
+              key: "apiCalls",
+              used: 1,
+            });
+          }
+        },
+      },
+    });
+    ref.auth = t.auth;
+    ref.organizationId = t.organizationId;
+    return { t, opened: () => opened };
+  }
+
+  it("counts the call instead of refusing it as limit_reached", async () => {
+    const { t, opened } = await raceSetup(500);
+    const result = await t.api.consumeUsage(t.organizationId, "apiCalls");
+    expect(opened()).toBe(true);
+    expect(result).toMatchObject({ allowed: true, reason: "ok", used: 2 });
+    expect(await t.bucketRow("apiCalls", DAY_START)).toMatchObject({
+      used: 2,
+      refused: 0,
+    });
+    expect(t.limitEvents()).toHaveLength(0);
+    expect(t.error).not.toHaveBeenCalled();
+  });
+
+  it("still refuses, once, a call that no longer fits", async () => {
+    const { t, opened } = await raceSetup(3);
+    const result = await t.api.consumeUsage(t.organizationId, "apiCalls", {
+      amount: 3,
+    });
+    expect(opened()).toBe(true);
+    expect(result).toMatchObject({
+      allowed: false,
+      reason: "limit_reached",
+      used: 1,
+    });
+    expect(await t.bucketRow("apiCalls", DAY_START)).toMatchObject({
+      used: 1,
+      refused: 1,
+    });
+    expect(t.limitEvents()).toHaveLength(1);
+  });
+
+  it("counts the call on an unlimited key instead of failing", async () => {
+    const { t, opened } = await raceSetup("unlimited");
+    const result = await t.api.consumeUsage(t.organizationId, "apiCalls");
+    expect(opened()).toBe(true);
+    expect(result).toMatchObject({ allowed: true, reason: "ok", used: 2 });
+    expect(t.error).not.toHaveBeenCalled();
+  });
+});
+
 describe("consumeUsage: refusals, zero limits, periods (PRD #13)", () => {
   it("allows up to the limit and reports used, remaining and resetAt", async () => {
     const t = await setup({ limits: { apiCalls: 5 } });
