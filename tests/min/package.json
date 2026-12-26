@@ -11,13 +11,13 @@
     "@better-auth/kysely-adapter": "1.7.16",
     "@better-auth/memory-adapter": "1.7.16",
     "@better-auth/stripe": "1.7.16",
-    "@electric-sql/pglite": "^0.5.10",
+    "@electric-sql/pglite": "^0.6.3",
     "better-auth": "1.7.16",
     "better-call": "1.4.5",
-    "kysely": "^0.28.17",
+    "kysely": "^0.29.10",
     "kysely-pglite": "^0.6.1",
     "stripe": "^22",
     "vitest": "5.1.2",
-    "zod": "4.6.6"
+    "zod": "4.6.7"
   }
 }
